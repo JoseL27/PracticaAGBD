@@ -372,4 +372,140 @@ SET DEFAULT ROLE 'delegado_namek' TO 'krillin';
 ```
 # 3. Transacciones, Backups y puesta en producción
 
+## Transacciones
+
+Para poder documentar  adecuadamente el uso de transacciones, primero desactivamos el autocommit, que convierte cada sentencia que ejecutamos en una transaccion. 
+![[docs_imagenes/Pasted image 20261130121951.png]]
+
+### Interbloqueo
+Al provocar el interbloqueo (Tratando de escribir en dos sesiones distintas sobre filas en las que había una transacción activa escribiendo), vemos que mysql se queda en un estado bloqueado hasta que detecta el interbloqueo y anula una de las transacciones, manteniendo los efectos de la otra.
+
+**Transaccion A**
+![[docs_imagenes/Pasted image 20261130123938.png]]
+
+**Transaccion B**
+![[docs_imagenes/Pasted image 20261130124030.png]]
+
+
+### Lectura sucia
+
+Para poder causar lecturas sucias, tendremos que cambiar el nivel de aislamiento de la sesión a Lectura no confirmada (READ UNCOMMITED)
+
+![[docs_imagenes/Pasted image 20261130125532.png]]
+
+
+Estado previo:
+![[docs_imagenes/Pasted image 20261130125743.png]]
+
+Transacción A:
+![[docs_imagenes/Pasted image 20261130125851.png]]
+
+Transacción B:
+![[docs_imagenes/Pasted image 20261130132617.png]]
+
+
+Resultado en B (Antes de ejecutar  Rollback):
+![[docs_imagenes/Pasted image 20261130132750.png]]
+
+
+#### Niveles de aislamiento
+El nivel de aislamiento por defecto de mysql es REPEATABLE_READ, así que hemos podido hacer el interbloqueo con escrituras sin problema, pero nos hemos visto obligados a modificarlo para poder  hacer la lectura sucia, con esto vemos que es importante configurar  un nivel de aislamiento adecuado para nuestra base de datos puede generar problemas de fiabilidad o rendimiento.
+
+## Copias de seguridad
+
+#### A través de la interfaz de MySQL workbench
+Exportamos todas las tablas de la base de datos de la práctica, además de la tabla user de la base de datos mysql, que contiene a los usuarios y sus permisos, a través de  Server > Data export
+![[docs_imagenes/Pasted image 20261130185714.png]]
+
+
+#### A través de consola
+Hacemos el  backup de los datos a traves del siguiente comando:
+```shell
+docker exec mysql-server mysqldump -uroot -proot \
+  --default-character-set=utf8mb3 \
+  --single-transaction 
+  --routines --triggers \
+  --set-gtid-purged=OFF --no-tablespaces \
+  PracABD1 > ~/backups/PracABD1/backup_$(date +%F).sql
+```
+Usamos --routines para copiar tambien la  funcion normalizar_email, --triggers para copiar los triggers y set-gtid-purged=OFF y --no-tablespaces para  evitar errores
+![[docs_imagenes/Pasted image 20261130201840.png]]
+
+Restauramos el backup con:
+
+```shell
+docker exec mysql-server mysql -uroot -proot -e "
+DROP DATABASE IF EXISTS recovery_30_11_2026;
+CREATE DATABASE recovery_30_11_2026 CHARACTER SET utf8mb3 COLLATE utf8mb3_spanish2_ci;"
+
+docker exec -i mysql-server mysql -uroot -proot --default-character-set=utf8mb3 \
+  recovery_30_11_2026 < ~/backups/PracABD1/PracABD1_*.sql
+```
+
+Resultado:
+
+![[docs_imagenes/Pasted image 20261130195428.png]]
+
+![[docs_imagenes/Pasted image 20261130195410.png]]
+
+#### Backup de usuarios
+Para los usuarios, por  simplicidad almacenaremos manualmente un fichero con sus sentencias de creación
+
+```mysql
+CREATE ROLE IF NOT EXISTS 'gestor';
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON PracABD1.* TO 'gestor' 	WITH GRANT OPTION;
+GRANT CREATE USER, ROLE_ADMIN ON *.* TO 'gestor';
+
+CREATE USER IF NOT EXISTS 'gohan' IDENTIFIED BY 'gohanpass';
+
+GRANT 'gestor' TO 'gohan';
+SET DEFAULT ROLE 'gestor' TO 'gohan';
+
+CREATE ROLE IF NOT EXISTS 'CompradorJuegos';
+
+GRANT SELECT ON PracABD1.* TO 'CompradorJuegos';
+GRANT INSERT ON PracABD1.Juegos TO 'CompradorJuegos';
+
+CREATE USER IF NOT EXISTS 'vegeta' IDENTIFIED BY 'vegetapass';
+CREATE USER IF NOT EXISTS 'videl' IDENTIFIED BY 'videlpass';
+
+GRANT 'CompradorJuegos' TO 'vegeta';
+GRANT 'CompradorJuegos' TO 'videl';
+
+SET DEFAULT ROLE 'CompradorJuegos' TO 'vegeta';
+SET DEFAULT ROLE 'CompradorJuegos' TO 'videl';
+
+CREATE ROLE IF NOT EXISTS 'Dependiente';
+
+GRANT SELECT ON PracABD1.* TO 'Dependiente';
+GRANT INSERT, UPDATE ON PracABD1.Clientes TO 'Dependiente';
+GRANT INSERT ON PracABD1.Clientes_Juegos TO 'Dependiente';
+
+CREATE USER IF NOT EXISTS 'goku' IDENTIFIED BY 'gokupass';
+CREATE USER IF NOT EXISTS 'trunks' IDENTIFIED BY 'trunkspass';
+
+GRANT 'Dependiente' TO 'trunks';
+
+SET DEFAULT ROLE 'Dependiente' TO 'trunks';
+
+GRANT SELECT ON PracABD1.* TO goku;
+
+CREATE USER IF NOT EXISTS 'freezer'@'%' IDENTIFIED BY 'freezerpass';
+
+GRANT SELECT, INSERT ON PracABD1.vista_clientes        TO 'freezer'@'%';
+GRANT SELECT, INSERT ON PracABD1.vista_juegos_gameboy  TO 'freezer'@'%';
+
+CREATE USER IF NOT EXISTS 'krillin' IDENTIFIED BY 'krillinpass';
+CREATE ROLE IF NOT EXISTS 'delegado_namek';
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON PracABD1.vista_clientes_namek
+TO 'delegado_namek';
+
+GRANT 'delegado_namek' TO 'krillin';
+SET DEFAULT ROLE 'delegado_namek' TO 'krillin';
+```
+
+## Puesta  en  producción
 
