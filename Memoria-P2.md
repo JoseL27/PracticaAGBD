@@ -1,7 +1,7 @@
 # 1. Creacion de usuarios y roles
 ### Usuario gestor (Gohan)
 
-```mysql
+```sql
 CREATE ROLE IF NOT EXISTS 'gestor';
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON PracABD1.* TO 'gestor' 	WITH GRANT OPTION;
@@ -14,7 +14,7 @@ SET DEFAULT ROLE 'gestor' TO 'gohan';
 ```
 ### Compradores de juegos (Vegeta y Videl)
 
-```mysql
+```sql
 CREATE ROLE IF NOT EXISTS 'CompradorJuegos';
 
 GRANT SELECT ON PracABD1.* TO 'CompradorJuegos';
@@ -31,7 +31,7 @@ SET DEFAULT ROLE 'CompradorJuegos' TO 'videl';
 ```
 
 ## Dependientes (Trunks y Goku)
-```mysql
+```sql
 CREATE ROLE IF NOT EXISTS 'Dependiente';
 
 GRANT SELECT ON PracABD1.* TO 'Dependiente';
@@ -49,10 +49,23 @@ SET DEFAULT ROLE 'Dependiente' TO 'trunks';
 ```
 
 # Comprobacion de privilegios
-TODO: Pegar capturas de show grant
+Gestor:
+![[docs_imagenes/Pasted image 20261201190738.png]]
+
+![[docs_imagenes/Pasted image 20261201191120.png]]
+
+Comprador:
+![[docs_imagenes/Pasted image 20261201190857.png]]
+
+![[docs_imagenes/Pasted image 20261201191136.png]]
 
 
+Dependiente:
+![[docs_imagenes/Pasted image 20261201190929.png]]
 
+![[docs_imagenes/Pasted image 20261201191151.png]]
+
+Vemos que en la interfaz de mysql workbench los permisos se ven con menos detalle que a través de SHOW GRANTS.
 ### Operaciones de  Comprador
 ![[docs_imagenes/Pasted image 20261112184201.png]]
 
@@ -79,7 +92,7 @@ GRANT SELECT ON PracABD1.* TO goku;
 
 ## Creación del usuario Freezer
 
-```mysql
+```sql
 CREATE USER IF NOT EXISTS 'freezer'@'%' IDENTIFIED BY 'freezerpass';
 
 GRANT SELECT, INSERT ON PracABD1.vista_clientes        TO 'freezer'@'%';
@@ -88,7 +101,7 @@ GRANT SELECT, INSERT ON PracABD1.vista_juegos_gameboy  TO 'freezer'@'%';
 ```
 ## A.
 ### Consultas
-```mysql
+```sql
 USE PracABD1;
 
 -- Ver datos de clientes ordenados por provincia
@@ -113,7 +126,7 @@ VALUES (100000, '01234567A', 'TestInsert', '2.2A', 'H', 'C/Test 45', 'Madrid', '
 
 ### Creacion de vista
 
-```mysql
+```sql
 USE PracABD1;
 
 CREATE OR REPLACE VIEW vista_clientes AS
@@ -130,7 +143,7 @@ FROM Clientes;
 
 ### Consultas con Freezer
 
-```mysql
+```sql
 -- A1: nombres y apellidos ordenados por provincia
 SELECT Nombre, Apellidos, Provincia
 FROM PracABD1.vista_clientes
@@ -155,7 +168,7 @@ VALUES
 ### B.
 ### Consultas
 
-```mysql
+```sql
 USE PracABD1;
 
 -- Ver información de juegos ordenados por tamaño
@@ -176,7 +189,7 @@ VALUES (17820, 'JuegoTest', 'ConsolaTest', 123456, 'EditorTest');
 
 ### Creación de vista
 
-```mysql
+```sql
 CREATE OR REPLACE VIEW vista_juegos_gameboy AS
 SELECT
     JuegoID,
@@ -192,7 +205,7 @@ WITH CHECK OPTION;
 
 ### Consultas con Freezer
 
-```mysql
+```sql
 -- B1: videojuegos de GameBoy ordenados por tamaño
 SELECT JuegoID, Titulo, Tamanio, Editor
 FROM PracABD1.vista_juegos_gameboy
@@ -220,18 +233,18 @@ Freezer no puede operar directamente sobre las tablas
 
 Eliminamos los valores nulos de Provincia sustituyendolos por 'SIN ESPECIFICAR':
 
-```mysql
+```sql
 UPDATE Clientes SET Provincia = 'SIN ESPECIFICAR' WHERE Provincia IS NULL;
 ```
 
 Modificamos la clave primaria para que incluya la provincia:
 
-```mysql
+```sql
 ALTER TABLE Clientes DROP PRIMARY KEY, ADD PRIMARY KEY (ClienteID, Provincia);
 ```
 
 Limpiamos filas con caracter de control:
-```mysql
+```sql
 UPDATE Clientes
 SET Provincia = REGEXP_REPLACE(Provincia, '[[:cntrl:]]', '')
 WHERE Provincia REGEXP '[[:cntrl:]]';
@@ -239,7 +252,7 @@ WHERE Provincia REGEXP '[[:cntrl:]]';
 
 Ejecutamos el particionado:
 
-```mysql
+```sql
 ALTER TABLE Clientes
 PARTITION BY LIST COLUMNS(Provincia) (
   PARTITION pBarcelona VALUES IN ('BARCELONA'),
@@ -260,7 +273,7 @@ PARTITION BY LIST COLUMNS(Provincia) (
 
 Vemos que además de la clave primaria, la clave de particionado debe estar incluida en todos los indices.
 Para solucionarlo:
-```mysql
+```sql
 USE PracABD1;
 
 -- 1) Quitar la FK (si no, no puedes borrar el índice ClienteID)
@@ -277,7 +290,7 @@ ALTER TABLE Clientes
 
 Otro error al tener la tabla en un tablespace compartido.
 Para solucionarlo:
-```mysql
+```sql
 ALTER TABLE Clientes TABLESPACE = innodb_file_per_table;
 ```
 
@@ -285,7 +298,7 @@ ALTER TABLE Clientes TABLESPACE = innodb_file_per_table;
 
 Para mantener la integridad referencial correspondiente a la foreign key que hemos perdido y la unicidad del ClienteID y el DNI, usamos una tabla auxiliar y triggers.
 
-```mysql
+```sql
 USE PracABD1;
 
 -- 1) Tabla auxiliar de IDs (no particionada)
@@ -350,7 +363,7 @@ Con esto, al particionar la tabla Clientes se pierde la foreign key de Clientes_
 ## Creación y permisos de Krillin
 
 Para poder asignarle permisos a Krillin solo sobre su partición, creamos una vista para los datos que contiene esta, ya que mysql no soporta la asignación de permisos sobre particiones.
-```mysql
+```sql
 CREATE OR REPLACE VIEW vista_clientes_namek AS
 SELECT *
 FROM Clientes
@@ -359,7 +372,7 @@ WITH CHECK OPTION;
 ```
 
 Creamos el usuario krillin y le asignamos permisos:
-```mysql
+```sql
 CREATE USER IF NOT EXISTS 'krillin' IDENTIFIED BY 'krillinpass';
 CREATE ROLE IF NOT EXISTS 'delegado_namek';
 
@@ -379,7 +392,7 @@ Para poder documentar  adecuadamente el uso de transacciones, primero desactivam
 
 ### Interbloqueo
 Al provocar el interbloqueo (Tratando de escribir en dos sesiones distintas sobre filas en las que había una transacción activa escribiendo), vemos que mysql se queda en un estado bloqueado hasta que detecta el interbloqueo y anula una de las transacciones, manteniendo los efectos de la otra.
-
+	
 **Transaccion A**
 ![[docs_imagenes/Pasted image 20261130123938.png]]
 
@@ -451,7 +464,7 @@ Resultado:
 #### Backup de usuarios
 Para los usuarios, por  simplicidad almacenaremos manualmente un fichero con sus sentencias de creación
 
-```mysql
+```sql
 CREATE ROLE IF NOT EXISTS 'gestor';
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON PracABD1.* TO 'gestor' 	WITH GRANT OPTION;
@@ -509,3 +522,17 @@ SET DEFAULT ROLE 'delegado_namek' TO 'krillin';
 
 ## Puesta  en  producción
 
+Nos conectamos al servidor a través de mysql workbench y, después de eliminar algunas lineas (las creaciones de triggers) del backup ya que dan error, conseguimos cargar los datos que teníamos en nuestra base de datos.
+![[docs_imagenes/Pasted image 20261201184834.png]]
+
+![[docs_imagenes/Pasted image 20261201184724.png]]
+
+Cabe recalcar que al no poder crear triggers, no podemos mantener la integridad referencial en la tabla particionada
+
+
+No podemos crear los roles y usuarios ya que no tenemos los permisos necesarios
+
+![[docs_imagenes/Pasted image 20261201192914.png]]
+
+##### Transacciones en el servidor
+Por  dificultades logísticas al no poder coordinarnos adecuadamente con el otro grupo no podremos realizar el apartado de transacciones en el servidor, pero suponemos que ocurriría de manera parecida a como es en local
